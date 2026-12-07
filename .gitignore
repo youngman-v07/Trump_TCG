@@ -55,6 +55,7 @@ desktop.ini
 *.app
 *.exe
 *.pdb
+*.zip
 
 # Crashlytics
 crashlytics-build.properties
