@@ -1,4 +1,28 @@
-# Card game
+# Trump_TCG
+
+포커 룰에 효과 카드를 더해 상대와 대결하는 카드 게임입니다.
+
+## 🎮 게임만 받을 분
+
+소스는 받을 필요 없습니다.
+
+1. [Releases](https://github.com/youngman-v07/Trump_TCG/releases/latest)에서 `Trump_TCG_Windows.zip`을 받습니다.
+2. 압축을 풉니다.
+3. `arena-break-starter.exe`를 실행합니다.
+
+## 🛠 소스로 작업할 분
+
+이 저장소 자체가 Unity 프로젝트입니다.
+
+- Unity 6.3 LTS (6000.3.x), URP, Input System
+- 저장소를 받은 뒤 Unity Hub에서 **Add project from disk**로 이 폴더를 엽니다.
+- 시작 씬과 작업 규약은 [CLAUDE.md](CLAUDE.md)를 참고하세요.
+
+---
+
+## 개발 문서
+
+### Card game
 1. 데이터 (Core, Poker_Card)
 파일	역할
 Core/Suit.cs	문양 enum입니다. Spade, Heart, Diamond, Clover.
