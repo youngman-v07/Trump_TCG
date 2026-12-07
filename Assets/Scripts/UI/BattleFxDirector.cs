@@ -492,6 +492,7 @@ namespace Poker_Card
         private bool _started;
         private UiEndOverlay _endOverlay;
         private UiShowdownBoard _showdown;
+        private UiHandCutIn _handCutIn;
         private UiFxHudHit _playerHudHit;
         private UiFxHudHit _enemyHudHit;
         private UiFxVignette _dangerVignette;
@@ -546,6 +547,12 @@ namespace Poker_Card
             {
                 _playerHudHit.Cancel();
                 _enemyHudHit.Cancel();
+
+                // 씬을 떠날 때는 컷신 오브젝트가 먼저 파괴되었을 수 있다.
+                if (_handCutIn != null)
+                {
+                    _handCutIn.Hide();
+                }
             }
 
             if (_settleSummary != null)
@@ -646,6 +653,10 @@ namespace Poker_Card
             // 결과 화면은 비네트 바로 위, 플래시와 컷인 아래에 둔다. 승리 폭죽과 번쩍임이 그 위에 그려진다.
             _endOverlay = UiEndOverlay.Create(layer, font);
             _endOverlay.transform.SetSiblingIndex(2);
+
+            // 족보 컷신은 결과 화면 위, 플래시 아래에 둔다. 번쩍임과 색종이가 컷신에 가려지지 않는다.
+            _handCutIn = UiHandCutIn.Create(layer, font);
+            _handCutIn.transform.SetSiblingIndex(3);
             if (_resultView != null)
             {
                 _endOverlay.SetButtonAction(_resultView.TriggerNext, _endRestartLabel);
@@ -729,6 +740,7 @@ namespace Poker_Card
             if (_started)
             {
                 _showdown.Tick(dt);
+                _handCutIn.Tick(dt);
                 _endOverlay.Tick(dt);
                 _playerHudHit.Tick(dt);
                 _enemyHudHit.Tick(dt);
@@ -852,6 +864,11 @@ namespace Poker_Card
                 _showdown.Hide();
             }
 
+            if (_handCutIn != null)
+            {
+                _handCutIn.Hide();
+            }
+
             _endOverlay.Hide();
             PlayRoundBanner(round);
 
@@ -946,7 +963,18 @@ namespace Poker_Card
             }
 
             var handFx = FindHandFx(preview.PlayerHand.HandRank);
-            if (handFx != null && handFx.Tier >= 1)
+            if (handFx != null && _handCutIn != null && _handCutIn.CanShow(handFx.HandRank))
+            {
+                Schedule(time, () => PlayHandCutIn(handFx, preview.PlayerHand));
+                time += _handCutIn.GetDuration(handFx.HandRank);
+
+                // 컷신이 점수판을 덮으므로 내 카드는 컷신이 걷힌 뒤에 튄다.
+                if (_showdown != null)
+                {
+                    Schedule(time, _showdown.HopMine);
+                }
+            }
+            else if (handFx != null && handFx.Tier >= 1)
             {
                 Schedule(time, () => PlayHandBanner(handFx, preview.PlayerHand));
                 time += _bannerGap;
@@ -1151,16 +1179,27 @@ namespace Poker_Card
 
         private void PlayHandBanner(HandFx handFx, PokerHandResult hand)
         {
-            GameAudio.Play(SoundId.BattleBanner);
-            bool topTier = handFx.Tier >= 4;
-
             // 프로토타입: 족보 배너와 함께 점수판의 내 카드가 차례로 통통 튄다.
             if (_showdown != null)
             {
                 _showdown.HopMine();
             }
 
-            _fx.ShowBanner(handFx.EnglishName, string.Format(_handBannerSubFormat, hand.Name, hand.Score), handFx.Color, topTier);
+            _fx.ShowBanner(handFx.EnglishName, string.Format(_handBannerSubFormat, hand.Name, hand.Score), handFx.Color, handFx.Tier >= 4);
+            PlayHandFanfare(handFx);
+        }
+
+        private void PlayHandCutIn(HandFx handFx, PokerHandResult hand)
+        {
+            _handCutIn.Show(handFx.HandRank, hand.Name, handFx.EnglishName, hand.Score,
+                _pokerHand != null ? _pokerHand.GetSelectedCards() : null);
+            PlayHandFanfare(handFx);
+        }
+
+        private void PlayHandFanfare(HandFx handFx)
+        {
+            GameAudio.Play(SoundId.BattleBanner);
+            bool topTier = handFx.Tier >= 4;
 
             if (handFx.Tier >= _tierConfettiThreshold)
             {

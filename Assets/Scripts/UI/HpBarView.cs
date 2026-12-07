@@ -20,6 +20,8 @@ namespace Poker_Card
         [SerializeField] private float _aboveBarGap = 5f;
         [SerializeField] private float _partGap = 8f;
 
+        private RectTransform _readout;
+        private Vector2? _readoutOrigin;
         private RectTransform _digits;
         private Text _hpLabel;
         private Text _maxLabel;
@@ -104,21 +106,46 @@ namespace Poker_Card
             _maxLabel.rectTransform.anchoredPosition = new Vector2(_maxLabelX + _digitsWidth * grow, _aboveBarGap);
         }
 
+        // HUD 모양에 따라 HP 글자를 막대 바로 위가 아닌 곳에 둘 수 있게 한다. 값은 막대 왼쪽 위 모서리에서 "HP" 글자 왼쪽 아래까지다.
+        public void SetReadoutOrigin(Vector2 origin)
+        {
+            _readoutOrigin = origin;
+            PlaceReadout();
+        }
+
+        private void PlaceReadout()
+        {
+            if (_readout != null && _readoutOrigin.HasValue)
+            {
+                _readout.anchoredPosition = _readoutOrigin.Value - new Vector2(0f, _aboveBarGap);
+            }
+        }
+
         private void BuildReadout()
         {
             var bar = (RectTransform)transform;
-            _hpLabel = AddText("HpLabel", bar, _hpLabelFontSize);
+
+            // 글자 셋을 한 번에 옮길 수 있도록 막대 왼쪽 위 모서리에 크기 없는 묶음을 둔다.
+            _readout = AddRect("HpReadout", bar);
+            _hpLabel = AddText("HpLabel", _readout, _hpLabelFontSize);
             _hpLabel.text = _hpLabelText;
             _hpLabel.rectTransform.anchoredPosition = new Vector2(0f, _aboveBarGap);
-            _maxLabel = AddText("HpMax", bar, _maxFontSize);
+            _maxLabel = AddText("HpMax", _readout, _maxFontSize);
 
-            var go = new GameObject("HpDigits", typeof(RectTransform));
-            go.layer = gameObject.layer;
-            go.transform.SetParent(bar, false);
-            _digits = (RectTransform)go.transform;
-            _digits.anchorMin = _digits.anchorMax = new Vector2(0f, 1f);
+            _digits = AddRect("HpDigits", _readout);
             _digits.pivot = new Vector2(0f, 0.5f);
-            _digits.sizeDelta = Vector2.zero;
+            PlaceReadout();
+        }
+
+        private RectTransform AddRect(string name, RectTransform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+            rect.sizeDelta = Vector2.zero;
+            return rect;
         }
 
         // 막대 왼쪽 위 모서리를 기준으로, 글자 아래쪽이 막대 위에 닿게 붙인다.
