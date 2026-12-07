@@ -83,7 +83,7 @@ namespace Poker_Card
 
             private void OnHpHealed(int amount)
             {
-                _owner.PlayHealed(_isPlayer, amount);
+                _owner.OnHpHealed(_isPlayer, amount);
             }
 
             private void OnShieldAdded(int amount)
@@ -105,6 +105,43 @@ namespace Poker_Card
         [SerializeField] private RectTransform _playerBar;
         [SerializeField] private RectTransform _enemyBar;
         [SerializeField] private BattleHudSkin _hudSkin = new BattleHudSkin();
+
+        [Header("등급별 발동 크기 (일반 < 희귀 < 영웅)")]
+        [SerializeField] private float _commonScale = 0.45f;
+        [SerializeField] private float _rareScale = 0.75f;
+        [SerializeField] private float _epicScale = 1.15f;
+        [SerializeField] private Color _rarePillarColor = new Color(0.35f, 0.65f, 1f, 0.9f);
+        [SerializeField] private Vector2 _rarePillarSize = new Vector2(180f, 560f);
+        [SerializeField] private Vector2 _epicPillarSize = new Vector2(360f, 900f);
+        [SerializeField] private float _pillarLift = 160f;
+        [SerializeField] private float _rarePillarLife = 0.55f;
+        [SerializeField] private float _epicPillarLife = 0.9f;
+        [SerializeField] private float _epicActivationShake = 1f;
+        [SerializeField] private float _epicStarSize = 420f;
+        [SerializeField] private int _epicWaveCount = 2;
+        [SerializeField] private float _epicWaveGap = 0.14f;
+
+        [Header("회전 카드 (영웅은 컷인 옆에서 두 바퀴, 희귀는 가운데에서 한 바퀴)")]
+        [SerializeField] private Vector2 _epicSpinPosition = new Vector2(600f, 0f);
+        [SerializeField] private float _epicSpinScale = 1.6f;
+        [SerializeField] private float _epicSpinTurns = 2f;
+        [SerializeField] private Vector2 _rareSpinPosition = new Vector2(0f, 80f);
+        [SerializeField] private float _rareSpinScale = 1.2f;
+        [SerializeField] private float _rareSpinTurns = 1f;
+        [SerializeField] private float _rareSpinSeconds = 0.8f;
+
+        [Header("전설 각성 연출이 터지는 순간")]
+        [SerializeField] private float _awakenFlashOpacity = 0.85f;
+        [SerializeField] private float _awakenFlashDuration = 0.35f;
+        [SerializeField] private float _awakenShake = 2f;
+        [SerializeField] private float _awakenStarSize = 900f;
+
+        [Header("HP 패널 글자")]
+        [SerializeField] private string _playerPanelTitle = "Y O U";
+        [SerializeField] private string _enemyPanelTitle = "R I V A L";
+        [SerializeField] private string _playerPanelName = "나";
+        [SerializeField] private string _playerPanelSubtitle = "내 진영";
+        [SerializeField] private string _enemyPanelSubtitleFormat = "난이도 · {0}";
         [SerializeField] private RectTransform _eventBox;
 
         [Header("라운드 배너")]
@@ -489,10 +526,15 @@ namespace Poker_Card
 
         // 정산 중 일어나는 피해 연출을 이 시간만큼 미룬다. 점수 연출이 끝난 뒤에 맞는 모습이 나오게 하려는 것이다.
         private float _hitDelay;
+        private float _settleDelay;
         private bool _started;
         private UiEndOverlay _endOverlay;
         private UiShowdownBoard _showdown;
         private UiHandCutIn _handCutIn;
+        private UiFxLegendAwaken _awaken;
+        private UiFxSpinCard _spin;
+        private UiHudPanel _playerPanel;
+        private UiHudPanel _enemyPanel;
         private UiFxHudHit _playerHudHit;
         private UiFxHudHit _enemyHudHit;
         private UiFxVignette _dangerVignette;
@@ -543,16 +585,11 @@ namespace Poker_Card
         {
             Unsubscribe();
             EndHitStop();
+            HoldHpBars(false);
             if (_started)
             {
                 _playerHudHit.Cancel();
                 _enemyHudHit.Cancel();
-
-                // 씬을 떠날 때는 컷신 오브젝트가 먼저 파괴되었을 수 있다.
-                if (_handCutIn != null)
-                {
-                    _handCutIn.Hide();
-                }
             }
 
             if (_settleSummary != null)
@@ -612,6 +649,12 @@ namespace Poker_Card
                 return;
             }
 
+            if (_enemyPanel != null)
+            {
+                _enemyPanel.SetName(string.Format(_rivalFormat, _difficultyNames[index]));
+                _enemyPanel.SetSubtitle(string.Format(_enemyPanelSubtitleFormat, _difficultyNames[index]));
+            }
+
             foreach (var label in _enemyHud.GetComponentsInChildren<Text>(true))
             {
                 if (label.text.StartsWith(_rivalPrefix))
@@ -621,12 +664,73 @@ namespace Poker_Card
             }
         }
 
+        // 기존 HUD 자리에 HP 패널을 그린다. 이름은 씬에 적힌 글자를 그대로 가져온다.
+        private void BuildHudPanels()
+        {
+            var font = _playerBar.GetComponentInChildren<Text>(true).font;
+            _playerPanel = UiHudPanel.Create(_playerHud, _playerBar, true, _playerPanelTitle,
+                FindHudName(_playerHud, _playerPanelName), _playerPanelSubtitle, font);
+            _enemyPanel = UiHudPanel.Create(_enemyHud, _enemyBar, false, _enemyPanelTitle,
+                FindHudName(_enemyHud, _rivalPrefix), string.Empty, font);
+
+            var playerBar = _playerBar.GetComponent<HpBarView>();
+            if (playerBar != null)
+            {
+                playerBar.AttachPanel(_playerPanel);
+            }
+
+            var enemyBar = _enemyBar.GetComponent<HpBarView>();
+            if (enemyBar != null)
+            {
+                enemyBar.AttachPanel(_enemyPanel);
+            }
+
+            // 첫 전투 시작 전에도 칸이 비어 보이지 않게 지금 값을 한 번 채운다.
+            var state = _controller.State;
+            _playerPanel.SetHp(state.Player.Hp, state.Player.MaxHp);
+            _enemyPanel.SetHp(state.Enemy.Hp, state.Enemy.MaxHp);
+            RefreshHudStatus();
+        }
+
+        private static string FindHudName(RectTransform hud, string prefix)
+        {
+            foreach (var label in hud.GetComponentsInChildren<Text>(true))
+            {
+                if (label.text.StartsWith(prefix))
+                {
+                    return label.text;
+                }
+            }
+
+            return prefix;
+        }
+
+        // 지속 피해·실드 같은 상태는 사건마다 따로 알림이 없어서, 전투가 바뀌는 알림을 받을 때마다 다시 그린다.
+        private void RefreshHudStatus()
+        {
+            if (_playerPanel == null)
+            {
+                return;
+            }
+
+            var state = _controller.State;
+            _playerPanel.SetStatus(state.Player);
+            _enemyPanel.SetStatus(state.Enemy);
+        }
+
         // 씬에 오브젝트를 더하지 않고 기존 HUD에 흔들림을 걸고, 비네트 두 장은 효과 레이어 맨 아래에 코드로 만든다.
         private void BuildHudReactions()
         {
             // 피격 반응이 HUD 색을 기억하기 전에 그림을 먼저 입힌다.
-            _hudSkin.Apply(_playerHud, _playerBar, true);
-            _hudSkin.Apply(_enemyHud, _enemyBar, false);
+            if (UiHudPanel.IsAvailable)
+            {
+                BuildHudPanels();
+            }
+            else
+            {
+                _hudSkin.Apply(_playerHud, _playerBar, true);
+                _hudSkin.Apply(_enemyHud, _enemyBar, false);
+            }
 
             var settings = new UiFxHudHit.Settings();
             _playerHudHit = new UiFxHudHit(_playerHud, _playerBar, settings);
@@ -644,6 +748,11 @@ namespace Poker_Card
             _showdown.transform.SetAsLastSibling();
             _showdown.CardOpened += OnBoardCardOpened;
 
+            _awaken = UiFxLegendAwaken.Create((RectTransform)_fx.transform, font);
+            _awaken.Impacted += OnAwakenImpact;
+            _spin = UiFxSpinCard.Create((RectTransform)_fx.transform, font);
+            _handCutIn = UiHandCutIn.Create((RectTransform)_fx.transform, font);
+
             var layer = (RectTransform)_fx.transform;
             _dangerVignette = UiFxVignette.Create(layer, "DangerVignette", _dangerFalloff);
             _clutchVignette = UiFxVignette.Create(layer, "ClutchVignette", _clutchFalloff);
@@ -653,10 +762,6 @@ namespace Poker_Card
             // 결과 화면은 비네트 바로 위, 플래시와 컷인 아래에 둔다. 승리 폭죽과 번쩍임이 그 위에 그려진다.
             _endOverlay = UiEndOverlay.Create(layer, font);
             _endOverlay.transform.SetSiblingIndex(2);
-
-            // 족보 컷신은 결과 화면 위, 플래시 아래에 둔다. 번쩍임과 색종이가 컷신에 가려지지 않는다.
-            _handCutIn = UiHandCutIn.Create(layer, font);
-            _handCutIn.transform.SetSiblingIndex(3);
             if (_resultView != null)
             {
                 _endOverlay.SetButtonAction(_resultView.TriggerNext, _endRestartLabel);
@@ -740,7 +845,6 @@ namespace Poker_Card
             if (_started)
             {
                 _showdown.Tick(dt);
-                _handCutIn.Tick(dt);
                 _endOverlay.Tick(dt);
                 _playerHudHit.Tick(dt);
                 _enemyHudHit.Tick(dt);
@@ -749,6 +853,21 @@ namespace Poker_Card
             }
 
             _cutInBusyFor = Mathf.Max(0f, _cutInBusyFor - dt);
+            if (_awaken != null)
+            {
+                _awaken.Tick(dt);
+            }
+
+            if (_spin != null)
+            {
+                _spin.Tick(dt);
+            }
+
+            if (_handCutIn != null)
+            {
+                _handCutIn.Tick(dt);
+            }
+
 
             if (_timeline.Count == 0)
             {
@@ -796,6 +915,8 @@ namespace Poker_Card
                 _coordinator.Settled += OnSettled;
                 _coordinator.Logged -= OnLogged;
                 _coordinator.Logged += OnLogged;
+                _coordinator.Changed -= RefreshHudStatus;
+                _coordinator.Changed += RefreshHudStatus;
             }
 
             if (_draftView != null)
@@ -824,6 +945,7 @@ namespace Poker_Card
                 _coordinator.ScoresResolved -= OnScoresResolved;
                 _coordinator.Settled -= OnSettled;
                 _coordinator.Logged -= OnLogged;
+                _coordinator.Changed -= RefreshHudStatus;
             }
 
             if (_draftView != null)
@@ -854,19 +976,34 @@ namespace Poker_Card
         // 다음 라운드가 시작되면 앞 라운드의 남은 연출은 의미가 없으므로 버린다.
         private void OnRoundStarted(int round)
         {
+            if (_awaken != null)
+            {
+                _awaken.Cancel();
+            }
+
+            if (_spin != null)
+            {
+                _spin.Cancel();
+            }
+
+            if (_handCutIn != null)
+            {
+                _handCutIn.Cancel();
+            }
+
+            RefreshHudStatus();
             _timeline.Clear();
             _clock = 0f;
             _hitDelay = 0f;
+            _settleDelay = 0f;
+
+            // 타격 전에 다음 판으로 넘어가 예약이 버려졌어도 HP는 실제 값을 보여야 한다.
+            HoldHpBars(false);
             _cutInBusyFor = 0f;
             ClearSpotlight();
             if (_showdown != null)
             {
                 _showdown.Hide();
-            }
-
-            if (_handCutIn != null)
-            {
-                _handCutIn.Hide();
             }
 
             _endOverlay.Hide();
@@ -879,7 +1016,8 @@ namespace Poker_Card
         // 마지막 피해 연출이 끝난 뒤에 승패 연출이 나오도록 피해 지연 뒤로 미룬다.
         private void OnBattleEnded(BattleWinner winner, int round)
         {
-            Schedule(_hitDelay + _endDelay, () => PlayBattleEnd(winner));
+            Schedule(Mathf.Max(_hitDelay, _settleDelay) + _endDelay, () => PlayBattleEnd(winner));
+            _settleDelay = 0f;
         }
 
         private void PlayBattleEnd(BattleWinner winner)
@@ -945,6 +1083,9 @@ namespace Poker_Card
             // 정산 직전에 상대 액티브 컷인이 돌고 있다면 그것이 끝난 뒤에 점수 연출을 시작한다.
             float time = _cutInBusyFor;
 
+            // 이 알림 바로 뒤에 피해가 적용되므로, 여기서 HP 화면을 붙들어 둔다.
+            HoldHpBars(true);
+
             // 점수판은 정산이 시작되는 순간 0점으로 먼저 떠 있고, 뒤에서 숫자가 올라간다.
             if (_showdown != null)
             {
@@ -963,21 +1104,10 @@ namespace Poker_Card
             }
 
             var handFx = FindHandFx(preview.PlayerHand.HandRank);
-            if (handFx != null && _handCutIn != null && _handCutIn.CanShow(handFx.HandRank))
-            {
-                Schedule(time, () => PlayHandCutIn(handFx, preview.PlayerHand));
-                time += _handCutIn.GetDuration(handFx.HandRank);
-
-                // 컷신이 점수판을 덮으므로 내 카드는 컷신이 걷힌 뒤에 튄다.
-                if (_showdown != null)
-                {
-                    Schedule(time, _showdown.HopMine);
-                }
-            }
-            else if (handFx != null && handFx.Tier >= 1)
+            if (handFx != null && handFx.HandRank != HandRank.HighCard)
             {
                 Schedule(time, () => PlayHandBanner(handFx, preview.PlayerHand));
-                time += _bannerGap;
+                time += _handCutIn != null ? _handCutIn.Duration : _bannerGap;
             }
 
             time = SchedulePassiveFlash(time, true, preview.PlayerPassives);
@@ -1161,6 +1291,17 @@ namespace Poker_Card
         // 정산이 끝나면(피해 적용까지 마친 뒤) 지연을 풀어서, 이후 사건은 바로 연출한다.
         private void OnSettled(EffectBattleCoordinator.SettleResult result)
         {
+            RefreshHudStatus();
+
+            // 같은 시각의 예약은 넣은 순서대로 실행되므로, 타격 연출 뒤에 HP 숫자가 풀린다.
+            Schedule(_hitDelay, () =>
+            {
+                HoldHpBars(false);
+                RefreshMood();
+            });
+
+            // 승패 알림은 이 뒤에 오므로, 승패 화면이 타격보다 먼저 뜨지 않게 지연을 기억해 둔다.
+            _settleDelay = _hitDelay;
             _hitDelay = 0f;
         }
 
@@ -1179,27 +1320,20 @@ namespace Poker_Card
 
         private void PlayHandBanner(HandFx handFx, PokerHandResult hand)
         {
+            GameAudio.Play(SoundId.BattleBanner);
+            bool topTier = handFx.Tier >= 4;
+
             // 프로토타입: 족보 배너와 함께 점수판의 내 카드가 차례로 통통 튄다.
             if (_showdown != null)
             {
                 _showdown.HopMine();
             }
 
-            _fx.ShowBanner(handFx.EnglishName, string.Format(_handBannerSubFormat, hand.Name, hand.Score), handFx.Color, handFx.Tier >= 4);
-            PlayHandFanfare(handFx);
-        }
-
-        private void PlayHandCutIn(HandFx handFx, PokerHandResult hand)
-        {
-            _handCutIn.Show(handFx.HandRank, hand.Name, handFx.EnglishName, hand.Score,
-                _pokerHand != null ? _pokerHand.GetSelectedCards() : null);
-            PlayHandFanfare(handFx);
-        }
-
-        private void PlayHandFanfare(HandFx handFx)
-        {
-            GameAudio.Play(SoundId.BattleBanner);
-            bool topTier = handFx.Tier >= 4;
+            var cards = _pokerHand != null ? _pokerHand.GetSelectedCards() : null;
+            if (_handCutIn == null || !_handCutIn.Play(handFx.HandRank, hand.Name, handFx.EnglishName, hand.Score, cards))
+            {
+                _fx.ShowBanner(handFx.EnglishName, string.Format(_handBannerSubFormat, hand.Name, hand.Score), handFx.Color, topTier);
+            }
 
             if (handFx.Tier >= _tierConfettiThreshold)
             {
@@ -1260,6 +1394,35 @@ namespace Poker_Card
             Vector2 from = _spawner.ToLocal(playerWon ? _playerHud : _enemyHud);
             Vector2 to = _spawner.ToLocal(playerWon ? _enemyHud : _playerHud);
             _spawner.Stream(from, to, playerWon ? _playerStreamColor : _enemyStreamColor, _streamCount, _streamDuration);
+        }
+
+        private void OnHpHealed(bool isPlayer, int amount)
+        {
+            Schedule(_hitDelay, () => PlayHealed(isPlayer, amount));
+        }
+
+        private void HoldHpBars(bool hold)
+        {
+            SetHold(_playerBar, hold);
+            SetHold(_enemyBar, hold);
+        }
+
+        private static void SetHold(RectTransform bar, bool hold)
+        {
+            var view = bar != null ? bar.GetComponent<HpBarView>() : null;
+            if (view == null)
+            {
+                return;
+            }
+
+            if (hold)
+            {
+                view.Hold();
+            }
+            else
+            {
+                view.Release();
+            }
         }
 
         // 피해는 사건이 일어난 순간의 HP 비율을 기억해 두었다가, 정산 연출이 끝난 뒤에 보여 준다.
@@ -1374,13 +1537,80 @@ namespace Poker_Card
         // 영웅·전설은 컷인이 먼저 지나가고, 그 뒤에 발동 연출이 터진다. 일반·희귀는 바로 발동한다.
         private void PlayActiveUsed(bool isPlayer, EffectCardData card)
         {
+            // 전설은 각성 연출이 터지는 순간에 발동 연출이 이어진다.
+            if (card.Grade == EffectGrade.Legend && _awaken != null)
+            {
+                ScheduleAwaken(isPlayer, card);
+                return;
+            }
+
+            // 희귀는 컷인 없이 카드가 한 바퀴만 돌고, 정면을 보는 순간 효과가 발동한다.
+            if (card.Grade == EffectGrade.Rare && _spin != null)
+            {
+                float start = _cutInBusyFor;
+                _cutInBusyFor += _rareSpinSeconds;
+                Schedule(start, () => PlaySpin(isPlayer, card, _rareSpinPosition, _rareSpinScale, _rareSpinTurns, _rareSpinSeconds, _rarePillarColor));
+                Schedule(start + _rareSpinSeconds * _spin.LandPortion, () => PlayActivation(isPlayer, card, true));
+                return;
+            }
+
             float activationDelay = 0f;
             if (card.Grade >= EffectGrade.Epic)
             {
                 activationDelay = ScheduleCutIn(isPlayer, card);
             }
 
-            Schedule(activationDelay, () => PlayActivation(isPlayer, card));
+            bool spun = card.Grade == EffectGrade.Epic && _spin != null;
+            Schedule(activationDelay, () => PlayActivation(isPlayer, card, spun));
+        }
+
+        // 카드는 쓴 사람의 효과 카드 자리에서 떠오른다.
+        private void PlaySpin(bool isPlayer, EffectCardData card, Vector2 position, float scale, float turns, float seconds, Color glow)
+        {
+            if (_spin == null)
+            {
+                return;
+            }
+
+            var slot = isPlayer
+                ? (_handView != null ? _handView.GetSlotView(card) : null)
+                : (_enemyView != null ? _enemyView.GetSlotView(card) : null);
+            Vector3 from = slot != null ? slot.transform.position : _spin.transform.parent.position;
+            Sprite back = _enemyHandView != null ? _enemyHandView.BackSprite : null;
+            GameAudio.Play(SoundId.CardFlip);
+            _spin.Play(card, from, position, scale, turns, seconds, back, glow);
+        }
+
+        // 컷인과 같은 줄에 세워서, 여러 장을 연달아 써도 겹치지 않게 한다. 같은 카드를 다시 쓰면 짧게 지나간다.
+        private void ScheduleAwaken(bool isPlayer, EffectCardData card)
+        {
+            bool seen = !_cutInSeen.Add((isPlayer, card));
+            float start = _cutInBusyFor;
+            _cutInBusyFor += _awaken.GetDuration(seen);
+
+            var slot = isPlayer
+                ? (_handView != null ? _handView.GetSlotView(card) : null)
+                : (_enemyView != null ? _enemyView.GetSlotView(card) : null);
+            Vector3 from = slot != null ? slot.transform.position : _awaken.transform.position;
+
+            Schedule(start, () =>
+            {
+                GameAudio.Play(SoundId.GradeCutInLegend);
+                _awaken.Play(card, from, isPlayer ? _legendSkillText : _rivalLegendText, seen,
+                    () => PlayActivation(isPlayer, card));
+            });
+        }
+
+        // 각성한 그림이 터지는 순간의 번쩍임·흔들림·파편.
+        private void OnAwakenImpact()
+        {
+            GameAudio.Play(SoundId.HitDevastating);
+            Pulse(_activationPulse);
+            _fx.Flash(Color.white, _awakenFlashOpacity, _awakenFlashDuration);
+            _fx.Shake(_awakenShake);
+            _spawner.Star(Vector2.zero, _legendColor, _awakenStarSize);
+            _spawner.Ring(Vector2.zero, _legendColor, _cutInRingSize, _cutInRingDuration);
+            _spawner.Burst(Vector2.zero, new[] { _legendColor, Color.white, _rivalColor }, _cutInBurstCount, _cutInBurstSpeed);
         }
 
         // 컷인을 줄 세워 예약하고, 발동 연출을 시작할 시각을 돌려준다.
@@ -1410,6 +1640,12 @@ namespace Poker_Card
                 });
             }
 
+            // 영웅은 컷인 띠 옆에서 카드가 커지며 y축으로 두 바퀴 돈다.
+            if (!legend)
+            {
+                Schedule(start, () => PlaySpin(isPlayer, card, _epicSpinPosition, _epicSpinScale, _epicSpinTurns, duration, _epicColor));
+            }
+
             Schedule(start + duration * _cutInFlashAt, () =>
             {
                 _fx.Flash(accent, legend ? _legendCutInFlashOpacity : _epicCutInFlashOpacity, _cutInFlashDuration);
@@ -1431,7 +1667,8 @@ namespace Poker_Card
         // 액티브가 발동하는 순간: 이벤트 상자 가운데에서 분류 색 번쩍임·링·파편이 터지고, 카드 자리에도 반응이 간다.
         // 프로토타입 useActive: 내 카드는 가운데 상자로 날아가 "효과 발동!"·순번을 띄우고(flyCard),
         // 상대 카드는 제자리에서 세워지며 이름 팝업과 링이 터진다.
-        private void PlayActivation(bool isPlayer, EffectCardData card)
+        // spun이면 방금 회전 카드로 카드를 보여 줬으므로, 같은 카드가 다시 날아가지 않게 글자만 띄운다.
+        private void PlayActivation(bool isPlayer, EffectCardData card, bool spun = false)
         {
             Color color = GetCategoryColor(card);
             if (!isPlayer)
@@ -1442,27 +1679,57 @@ namespace Poker_Card
             }
 
             _playerUseOrder++;
+            if (spun)
+            {
+                PlayCenterActivation(color, true, card.Grade);
+                return;
+            }
+
             var slot = _handView != null ? _handView.GetSlotView(card) : null;
             if (slot == null || !slot.gameObject.activeInHierarchy)
             {
-                PlayCenterActivation(color, true);
+                PlayCenterActivation(color, true, card.Grade);
                 return;
             }
 
             EnsureCardFly();
-            _cardFly.Play(card, slot, _eventBox, _playerUseOrder, () => PlayCenterActivation(color, false));
+            _cardFly.Play(card, slot, _eventBox, _playerUseOrder, () => PlayCenterActivation(color, false, card.Grade));
         }
 
-        private void PlayCenterActivation(Color color, bool withText)
+        // 등급이 높을수록 크게 터진다. 일반은 조용한 링 하나, 희귀는 파란 빛기둥, 영웅(전설)은 보라 빛기둥·겹친 링·별·흔들림이 더해진다.
+        private void PlayCenterActivation(Color color, bool withText, EffectGrade grade)
         {
             GameAudio.Play(SoundId.EffectActive);
-            Pulse(_activationPulse);
             Vector2 center = _spawner.ToLocal(_eventBox);
-            _fx.Flash(color, _activationFlashOpacity, _activationFlashDuration);
-            _fx.Punch(_activationPunch);
-            _spawner.Ring(center, color, _activationRingSize, _activationRingDuration);
-            _spawner.Ring(center, Color.white, _activationInnerRingSize, _activationInnerRingDuration);
-            _spawner.Burst(center, new[] { _activationSparkColor, Color.white, color }, _activationBurstCount, _activationBurstSpeed);
+            bool common = grade == EffectGrade.Common;
+            bool high = grade >= EffectGrade.Epic;
+            float scale = common ? _commonScale : high ? _epicScale : _rareScale;
+
+            _spawner.Ring(center, color, _activationRingSize * scale, _activationRingDuration);
+            _spawner.Burst(center, new[] { _activationSparkColor, Color.white, color },
+                Mathf.RoundToInt(_activationBurstCount * scale * scale), _activationBurstSpeed * scale);
+
+            if (!common)
+            {
+                Color gradeColor = high ? _epicColor : _rarePillarColor;
+                Pulse(_activationPulse * scale);
+                _fx.Flash(high ? _epicColor : color, _activationFlashOpacity * scale, _activationFlashDuration);
+                _spawner.Ring(center, Color.white, _activationInnerRingSize * scale, _activationInnerRingDuration);
+                _spawner.Pillar(center + Vector2.up * _pillarLift, gradeColor,
+                    high ? _epicPillarSize : _rarePillarSize, high ? _epicPillarLife : _rarePillarLife);
+            }
+
+            if (high)
+            {
+                _fx.Punch(_activationPunch);
+                _fx.Shake(_epicActivationShake);
+                _spawner.Star(center, _epicColor, _epicStarSize);
+                for (int i = 1; i <= _epicWaveCount; i++)
+                {
+                    float size = _activationRingSize * (1f + i * 0.45f);
+                    Schedule(i * _epicWaveGap, () => _spawner.Ring(center, _epicColor, size, _activationRingDuration));
+                }
+            }
 
             // 카드가 날아오지 못한 경우에만 글자를 가운데에 띄운다. 날아온 카드에는 배지가 따로 붙는다.
             if (withText)
@@ -1525,6 +1792,18 @@ namespace Poker_Card
         {
             GameAudio.Play(card.Grade == EffectGrade.Legend ? SoundId.GradeGetLegend : SoundId.GradeGetEpic);
             bool legend = card.Grade == EffectGrade.Legend;
+
+            // 전설 획득은 각성 연출로 보여 주고, 터진 뒤에 색종이가 흩날린다.
+            if (legend && _awaken != null)
+            {
+                _awaken.Play(card, _awaken.transform.position, _legendGetText, false, () =>
+                {
+                    _spawner.Confetti(_legendGetConfettiCount);
+                    Schedule(_legendGetSecondConfettiDelay, () => _spawner.Confetti(_legendGetSecondConfettiCount));
+                });
+                return;
+            }
+
             Color accent = legend ? _legendColor : _epicColor;
 
             _fx.Flash(accent, _getFlashOpacity, _getFlashDuration);

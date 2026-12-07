@@ -1,450 +1,277 @@
-using System;
 using System.Collections.Generic;
+using System.Linq;
 using Core;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Poker_Card
 {
-    // 정산에서 내 족보가 완성되면 화면을 어둡게 하고 캐릭터, 가로지르는 띠, 족보를 보여 주는 컷신.
-    // 씬에 오브젝트를 두지 않으려고 감독이 코드로 만들고, 움직임은 감독의 Tick이 돌린다.
+    // 족보 컷인: 비스듬한 띠 위에 낸 5장과 족보 이름·점수, 오른쪽에 족보 캐릭터와 말풍선이 나온다.
+    // 그림은 Resources의 {band|char|bubble}_{족보 번호}를 쓰고, 씬에 오브젝트를 두지 않으려고 코드로 만들어 감독의 Tick이 돌린다.
     public class UiHandCutIn : MonoBehaviour
     {
-        private const string SpriteFolder = "RuneUI/족보컷신/";
         private const int CardCount = 5;
+        private const float Width = 1920f;
+        private const float Height = 1080f;
 
-        [Serializable]
-        private class BandColor
-        {
-            [SerializeField] private HandRank _handRank;
-            [SerializeField] private Color _color;
+        [SerializeField] private string _folder = "RuneUI/족보/";
+        [SerializeField] private float _duration = 2.4f;
+        [SerializeField] private float _exitSeconds = 0.25f;
+        [SerializeField] private float _slideSeconds = 0.22f;
+        [SerializeField] private float _characterDelay = 0.1f;
+        [SerializeField] private float _cardDelay = 0.2f;
+        [SerializeField] private float _cardStagger = 0.06f;
+        [SerializeField] private float _textDelay = 0.45f;
+        [SerializeField] private float _bubbleDelay = 0.65f;
+        [SerializeField] private float _dimAlpha = 0.65f;
+        [SerializeField] private float _tiltDegrees = 5.5f;
 
-            public HandRank HandRank => _handRank;
-            public Color Color => _color;
+        [Header("1920x1080 기준, 왼쪽 위에서부터의 위치")]
+        [SerializeField] private Vector2 _characterCenter = new Vector2(1490f, 540f);
+        [SerializeField] private float _characterHeight = 1060f;
+        [SerializeField] private Vector2 _firstCardCenter = new Vector2(210f, 540f);
+        [SerializeField] private float _cardSpacing = 192f;
+        [SerializeField] private Vector2 _cardSize = new Vector2(172f, 236f);
+        [SerializeField] private Vector2 _textStart = new Vector2(190f, 800f);
+        [SerializeField] private float _textMaxWidth = 1040f;
+        [SerializeField] private float _textLineGap = 110f;
+        [SerializeField] private float _bubbleScale = 0.7f;
+        [SerializeField] private float _bubbleTop = 900f;
+        [SerializeField] private float _bubbleMargin = 20f;
 
-            public BandColor(HandRank handRank, Color color)
-            {
-                _handRank = handRank;
-                _color = color;
-            }
-        }
-
-        // 각 단계가 시작하고 끝나는 시각(초).
-        [Serializable]
-        private class Timing
-        {
-            [SerializeField] private float _total;
-            [SerializeField] private Vector2 _character;
-            [SerializeField] private Vector2 _band;
-            [SerializeField] private Vector2 _name;
-            [SerializeField] private float _exitStart;
-
-            public float Total => _total;
-            public Vector2 Character => _character;
-            public Vector2 Band => _band;
-            public Vector2 Name => _name;
-            public float ExitStart => _exitStart;
-
-            public Timing(float total, Vector2 character, Vector2 band, Vector2 name, float exitStart)
-            {
-                _total = total;
-                _character = character;
-                _band = band;
-                _name = name;
-                _exitStart = exitStart;
-            }
-        }
-
-        private sealed class Card
-        {
-            public RectTransform Rect;
-            public Image Shadow;
-            public Image Face;
-        }
-
-        [Header("시간 (초)")]
-        [SerializeField] private Timing _shortTiming = new Timing(1f, new Vector2(0.05f, 0.28f), new Vector2(0.12f, 0.3f), new Vector2(0.3f, 0.46f), 0.8f);
-        [SerializeField] private Timing _longTiming = new Timing(2f, new Vector2(0.05f, 0.3f), new Vector2(0.15f, 0.35f), new Vector2(1f, 1.18f), 1.78f);
-        [SerializeField] private float _dimSeconds = 0.12f;
-        [SerializeField] private float _cardStart = 0.4f;
-        [SerializeField] private float _cardStagger = 0.1f;
-        [SerializeField] private float _cardSeconds = 0.18f;
-        [SerializeField] private Vector2 _scoreTime = new Vector2(1.15f, 1.3f);
-
-        [Header("띠 (1920x1080 가운데 기준)")]
-        [SerializeField] private float _tilt = 5.36f;
-        [SerializeField] private Color _dimColor = new Color(0.02f, 0.02f, 0.031f, 0.67f);
-        [SerializeField] private Vector2 _bandCenter = new Vector2(0f, -25f);
-        [SerializeField] private Vector2 _bandSize = new Vector2(2200f, 647f);
-        [SerializeField] private float _bandOpacity = 0.96f;
-        [SerializeField] private float _edgeHeight = 18f;
-        [SerializeField] private float _underHeight = 48f;
-        [SerializeField] private Color _edgeColor = new Color(0.906f, 0.667f, 0.243f, 1f);
-        [SerializeField] private Color _underColor = new Color(0.063f, 0.039f, 0.055f, 1f);
-
-        [SerializeField]
-        private List<BandColor> _bandColors = new List<BandColor>
-        {
-            new BandColor(HandRank.OnePair, new Color(0.369f, 0.204f, 0.031f, 1f)),
-            new BandColor(HandRank.TwoPair, new Color(0.055f, 0.275f, 0.322f, 1f)),
-            new BandColor(HandRank.ThreeOfAKind, new Color(0.204f, 0.141f, 0.361f, 1f)),
-            new BandColor(HandRank.Straight, new Color(0.063f, 0.204f, 0.408f, 1f)),
-            new BandColor(HandRank.Flush, new Color(0.29f, 0.047f, 0.094f, 1f)),
-            new BandColor(HandRank.FullHouse, new Color(0.086f, 0.196f, 0.141f, 1f)),
-            new BandColor(HandRank.FourOfAKind, new Color(0.055f, 0.086f, 0.22f, 1f)),
-            new BandColor(HandRank.StraightFlush, new Color(0.039f, 0.306f, 0.204f, 1f)),
-            new BandColor(HandRank.RoyalStraightFlush, new Color(0.51f, 0.102f, 0.071f, 1f))
-        };
-
-        [Header("캐릭터")]
-        // 키가 큰 그림(지붕, 창끝)도 머리와 발이 화면 안에 들어오는 크기다.
-        [SerializeField] private Vector2 _characterPosition = new Vector2(523f, -5f);
-        [SerializeField] private Vector2 _characterSize = new Vector2(746f, 1100f);
-        [SerializeField] private float _characterEnterOffset = 900f;
-        [SerializeField] private float _characterExitOffset = 200f;
-        [SerializeField] private Vector2 _characterShadowOffset = new Vector2(30f, -14f);
-        [SerializeField] private float _characterShadowOpacity = 0.55f;
-
-        [Header("카드 5장")]
-        [SerializeField] private Vector2 _cardSize = new Vector2(180f, 250f);
-        [SerializeField] private Vector2 _firstCardPosition = new Vector2(-760f, -5f);
-        [SerializeField] private Vector2 _cardStep = new Vector2(196f, 18f);
-        [SerializeField] private Vector2 _cardShadowOffset = new Vector2(10f, -12f);
-        [SerializeField] private float _cardShadowOpacity = 0.43f;
-        [SerializeField] private float _cardStartScale = 1.35f;
-
-        [Header("족보 이름 줄")]
-        [SerializeField] private Vector2 _longRowPosition = new Vector2(-770f, -290f);
-        [SerializeField] private Vector2 _shortRowPosition = new Vector2(-770f, -95f);
-        [SerializeField] private float _rowMaxWidth = 930f;
-        [SerializeField] private float _minRowScale = 0.7f;
-        [SerializeField] private Vector2 _twoLineRowPosition = new Vector2(-770f, -232f);
-        [SerializeField] private float _secondLineDrop = 115f;
-        [SerializeField] private float _rowGap = 32f;
-        [SerializeField] private float _rowEnterOffset = 120f;
-        [SerializeField] private int _nameFontSize = 140;
-        [SerializeField] private int _englishFontSize = 48;
-        [SerializeField] private int _scoreFontSize = 108;
-        [SerializeField] private Color _nameColor = new Color(1f, 0.957f, 0.886f, 1f);
-        [SerializeField] private Color _englishColor = new Color(0.906f, 0.667f, 0.243f, 1f);
-        [SerializeField] private Color _scoreColor = new Color(1f, 0.82f, 0.251f, 1f);
-        [SerializeField] private Color _textOutlineColor = new Color(0.055f, 0.031f, 0.039f, 1f);
-        [SerializeField] private float _textOutline = 6f;
-        [SerializeField] private float _scoreStartScale = 1.6f;
         [SerializeField] private string _scoreFormat = "{0}점";
+        [SerializeField] private Color _nameColor = new Color(1f, 0.96f, 0.88f, 1f);
+        [SerializeField] private Color _goldColor = new Color(1f, 0.8f, 0.28f, 1f);
 
-        private readonly Card[] _cards = new Card[CardCount];
         private CanvasGroup _group;
         private Image _dim;
-        private RectTransform _band;
-        private Image _bandImage;
+        private Image _band;
         private Image _character;
-        private Image _characterShadow;
-        private RectTransform _row;
+        private Image _bubble;
+        private readonly Image[] _cards = new Image[CardCount];
+        private RectTransform _textRoot;
+        private CanvasGroup _textGroup;
         private Text _name;
         private Text _english;
         private Text _score;
-        private Timing _timing;
-        private Vector2 _rowRest;
-        private bool _isLong;
-        private float _clock;
+        private int _shownCards;
+        private float _clock = -1f;
+
+        public bool IsPlaying => _clock >= 0f;
+
+        public float Duration => _duration;
 
         public static UiHandCutIn Create(RectTransform parent, Font font)
         {
-            var go = new GameObject("HandCutIn", typeof(RectTransform));
+            var go = new GameObject("HandCutIn", typeof(RectTransform), typeof(CanvasGroup));
             go.layer = parent.gameObject.layer;
             go.transform.SetParent(parent, false);
+            UiBuild.Stretch((RectTransform)go.transform);
             var cutIn = go.AddComponent<UiHandCutIn>();
             cutIn.Build(font);
             go.SetActive(false);
             return cutIn;
         }
 
-        public bool CanShow(HandRank rank)
+        private void Build(Font font)
         {
-            return rank != HandRank.HighCard && LoadSprite(rank) != null;
-        }
+            var root = (RectTransform)transform;
+            _group = GetComponent<CanvasGroup>();
+            _group.blocksRaycasts = false;
 
-        public float GetDuration(HandRank rank)
-        {
-            return IsLong(rank) ? _longTiming.Total : _shortTiming.Total;
-        }
+            _dim = AddImage("Dim", root);
+            UiBuild.Stretch(_dim.rectTransform);
 
-        public void Show(HandRank rank, string handName, string englishName, int baseScore, IReadOnlyList<PokerCardData> cards)
-        {
-            gameObject.SetActive(true);
-            _isLong = IsLong(rank);
-            _timing = _isLong ? _longTiming : _shortTiming;
-            _clock = 0f;
+            var stageGo = new GameObject("Stage", typeof(RectTransform));
+            stageGo.layer = gameObject.layer;
+            stageGo.transform.SetParent(root, false);
+            var stage = (RectTransform)stageGo.transform;
+            stage.sizeDelta = new Vector2(Width, Height);
 
-            var sprite = LoadSprite(rank);
-            _character.sprite = sprite;
-            _characterShadow.sprite = sprite;
-
-            Color bandColor = FindBandColor(rank);
-            bandColor.a = _bandOpacity;
-            _bandImage.color = bandColor;
-
+            _band = AddImage("Band", stage);
             for (int i = 0; i < CardCount; i++)
             {
-                Sprite face = _isLong && cards != null && i < cards.Count ? cards[i].Sprite : null;
-                _cards[i].Face.sprite = face;
-                _cards[i].Shadow.sprite = face;
-                _cards[i].Rect.gameObject.SetActive(face != null);
+                _cards[i] = AddImage("Card", stage);
+                _cards[i].rectTransform.sizeDelta = _cardSize;
+                UiBuild.AddShadow(_cards[i], new Color(0f, 0f, 0f, 0.6f), new Vector2(6f, -8f));
             }
 
-            LayoutRow(handName, englishName, baseScore);
-            Apply();
+            var textGo = new GameObject("Texts", typeof(RectTransform), typeof(CanvasGroup));
+            textGo.layer = gameObject.layer;
+            textGo.transform.SetParent(stage, false);
+            _textRoot = (RectTransform)textGo.transform;
+            _textRoot.sizeDelta = Vector2.zero;
+            _textRoot.localRotation = Quaternion.Euler(0f, 0f, _tiltDegrees);
+            _textGroup = textGo.GetComponent<CanvasGroup>();
+            _name = AddText("Name", font, 100, _nameColor);
+            _english = AddText("English", font, 44, _goldColor);
+            _score = AddText("Score", font, 84, _goldColor);
+
+            _character = AddImage("Character", stage);
+            _character.preserveAspect = true;
+            _bubble = AddImage("Bubble", stage);
         }
 
-        public void Hide()
+        // 그림이 없는 족보(하이 카드)는 false를 돌려 아무것도 보여 주지 않는다.
+        public bool Play(HandRank rank, string handName, string englishName, int score, IReadOnlyList<PokerCardData> cards)
         {
+            int index = (int)rank;
+            var band = Resources.Load<Sprite>(_folder + "band_" + index);
+            var character = Resources.Load<Sprite>(_folder + "char_" + index);
+            if (band == null || character == null)
+            {
+                return false;
+            }
+
+            gameObject.SetActive(true);
+            transform.SetAsLastSibling();
+
+            _band.sprite = band;
+            // 16:9보다 넓은 화면에서도 띠가 양끝까지 닿게 한다.
+            _band.rectTransform.sizeDelta = new Vector2(Mathf.Max(Width, ((RectTransform)transform).rect.width), Height);
+            _character.sprite = character;
+            _character.rectTransform.sizeDelta =
+                new Vector2(_characterHeight * character.rect.width / character.rect.height, _characterHeight);
+
+            var bubble = Resources.Load<Sprite>(_folder + "bubble_" + index);
+            _bubble.sprite = bubble;
+            _bubble.enabled = bubble != null;
+            if (bubble != null)
+            {
+                var size = bubble.rect.size * _bubbleScale;
+                _bubble.rectTransform.sizeDelta = size;
+
+                // 말풍선 꼬리가 캐릭터 아래를 가리키게 두되 화면 밖으로 나가지 않게 한다.
+                float x = Mathf.Min(_characterCenter.x, Width - size.x / 2f - _bubbleMargin);
+                _bubble.rectTransform.anchoredPosition = ToStage(new Vector2(x, _bubbleTop + size.y / 2f));
+            }
+
+            ShowCards(cards);
+            ShowTexts(handName, englishName, score);
+
+            _clock = 0f;
+            Apply();
+            return true;
+        }
+
+        public void Cancel()
+        {
+            _clock = -1f;
             gameObject.SetActive(false);
         }
 
         public void Tick(float dt)
         {
-            if (!gameObject.activeSelf)
+            if (_clock < 0f)
             {
                 return;
             }
 
             _clock += dt;
-            if (_clock >= _timing.Total)
+            if (_clock >= _duration)
             {
-                Hide();
+                Cancel();
                 return;
             }
 
             Apply();
         }
 
-        private static bool IsLong(HandRank rank)
+        // 같은 숫자가 많은 묶음을 앞에, 그 안에서는 작은 숫자부터 놓는다(시안의 배열).
+        private void ShowCards(IReadOnlyList<PokerCardData> cards)
         {
-            return rank >= HandRank.Straight;
-        }
-
-        private static Sprite LoadSprite(HandRank rank)
-        {
-            return Resources.Load<Sprite>(SpriteFolder + rank);
-        }
-
-        private Color FindBandColor(HandRank rank)
-        {
-            foreach (var entry in _bandColors)
-            {
-                if (entry.HandRank == rank)
-                {
-                    return entry.Color;
-                }
-            }
-
-            return _underColor;
-        }
-
-        private void Build(Font font)
-        {
-            var root = (RectTransform)transform;
-            Stretch(root);
-            _group = gameObject.AddComponent<CanvasGroup>();
-            _group.blocksRaycasts = false;
-
-            _dim = AddImage("Dim", root, Vector2.zero, Vector2.zero, Color.clear);
-            Stretch(_dim.rectTransform);
-            BuildBand(root);
-            BuildCards(root);
-
-            _characterShadow = AddImage("CharacterShadow", root, Vector2.zero, _characterSize,
-                new Color(0f, 0f, 0f, _characterShadowOpacity));
-            _characterShadow.preserveAspect = true;
-            _character = AddImage("Character", root, Vector2.zero, _characterSize, Color.white);
-            _character.preserveAspect = true;
-
-            _row = AddRect("NameRow", root, Vector2.zero, Vector2.zero);
-            _row.localRotation = Quaternion.Euler(0f, 0f, _tilt);
-            _name = AddText("Name", font, _nameFontSize, _nameColor);
-            _english = AddText("English", font, _englishFontSize, _englishColor);
-            _score = AddText("Score", font, _scoreFontSize, _scoreColor);
-        }
-
-        private void BuildBand(RectTransform root)
-        {
-            // 띠가 왼쪽 끝에서부터 그어지도록 기준점을 왼쪽 끝에 둔다.
-            Vector2 along = Quaternion.Euler(0f, 0f, _tilt) * Vector3.right;
-            _bandImage = AddImage("Band", root, _bandCenter - along * (_bandSize.x / 2f), _bandSize, Color.clear);
-            _band = _bandImage.rectTransform;
-            _band.pivot = new Vector2(0f, 0.5f);
-            _band.localRotation = Quaternion.Euler(0f, 0f, _tilt);
-
-            float edgeY = _bandSize.y / 2f - _edgeHeight / 2f;
-            AddStripe("TopEdge", edgeY, _edgeHeight, _edgeColor);
-            AddStripe("BottomEdge", -edgeY, _edgeHeight, _edgeColor);
-            AddStripe("Under", -_bandSize.y / 2f - _underHeight / 2f, _underHeight, _underColor);
-        }
-
-        private void AddStripe(string stripeName, float y, float height, Color color)
-        {
-            var image = AddImage(stripeName, _band, new Vector2(0f, y), new Vector2(0f, height), color);
-            var rect = image.rectTransform;
-            rect.anchorMin = new Vector2(0f, 0.5f);
-            rect.anchorMax = new Vector2(1f, 0.5f);
-        }
-
-        private void BuildCards(RectTransform root)
-        {
+            var ordered = cards == null ? new List<PokerCardData>()
+                : cards.GroupBy(card => card.Rank).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).SelectMany(g => g).ToList();
+            _shownCards = Mathf.Min(CardCount, ordered.Count);
             for (int i = 0; i < CardCount; i++)
             {
-                var rect = AddRect("Card" + i, root, _firstCardPosition + _cardStep * i, _cardSize);
-                rect.localRotation = Quaternion.Euler(0f, 0f, _tilt);
-                var card = new Card
+                _cards[i].gameObject.SetActive(i < _shownCards);
+                if (i < _shownCards)
                 {
-                    Rect = rect,
-                    Shadow = AddImage("Shadow", rect, _cardShadowOffset, _cardSize, Color.black),
-                    Face = AddImage("Face", rect, Vector2.zero, _cardSize, Color.white)
-                };
-                card.Shadow.preserveAspect = true;
-                card.Face.preserveAspect = true;
-                _cards[i] = card;
+                    _cards[i].sprite = ordered[i].Sprite;
+                }
             }
         }
 
-        // 이름 길이가 족보마다 크게 달라서, 이어 붙인 폭이 캐릭터 자리를 넘으면 줄 전체를 줄인다.
-        // 너무 많이 줄여야 하면 드문 족보일수록 글자가 작아지므로, 영문과 점수를 둘째 줄로 내린다.
-        private void LayoutRow(string handName, string englishName, int baseScore)
+        // 한 줄에 다 못 들어가는 긴 이름은 영어 이름과 점수를 아랫줄로 내린다.
+        private void ShowTexts(string handName, string englishName, int score)
         {
             _name.text = handName;
             _english.text = englishName;
-            _score.text = string.Format(_scoreFormat, baseScore);
-            _score.gameObject.SetActive(_isLong);
+            _score.text = string.Format(_scoreFormat, score);
 
-            float oneLineWidth = _name.preferredWidth + _rowGap + _english.preferredWidth;
-            if (_isLong)
-            {
-                oneLineWidth += _rowGap + _score.preferredWidth;
-            }
+            const float gap = 24f;
+            float nameWidth = _name.preferredWidth;
+            float englishWidth = _english.preferredWidth;
+            bool twoLines = nameWidth + englishWidth + _score.preferredWidth + gap * 2f > _textMaxWidth;
+            float x = twoLines ? 0f : nameWidth + gap;
+            float y = twoLines ? -_textLineGap : 0f;
 
-            float fit = Mathf.Min(1f, _rowMaxWidth / oneLineWidth);
-            bool twoLines = _isLong && fit < _minRowScale;
-            float nameScale = twoLines ? Mathf.Min(1f, _rowMaxWidth / _name.preferredWidth) : 1f;
-            float secondY = twoLines ? -_secondLineDrop : 0f;
-
-            float x = Place(_name, 0f, 0f, nameScale);
-            x = Place(_english, twoLines ? 0f : x + _rowGap, secondY, 1f);
-            if (_isLong)
-            {
-                Place(_score, x + _rowGap, secondY, 1f);
-            }
-
-            _row.localScale = Vector3.one * (twoLines ? 1f : fit);
-            _rowRest = twoLines ? _twoLineRowPosition : _isLong ? _longRowPosition : _shortRowPosition;
-        }
-
-        private static float Place(Text text, float x, float y, float scale)
-        {
-            float width = text.preferredWidth;
-            text.rectTransform.sizeDelta = new Vector2(width, text.fontSize);
-            // 점수가 커졌다 돌아올 때 제자리에서 커지도록 기준점은 글자 가운데에 둔다.
-            text.rectTransform.anchoredPosition = new Vector2(x + width * scale / 2f, y);
-            text.rectTransform.localScale = Vector3.one * scale;
-            return x + width * scale;
+            _name.rectTransform.anchoredPosition = Vector2.zero;
+            _english.rectTransform.anchoredPosition = new Vector2(x, y - 6f);
+            _score.rectTransform.anchoredPosition = new Vector2(x + englishWidth + gap, y);
         }
 
         private void Apply()
         {
-            float exit = Progress(_timing.ExitStart, _timing.Total);
-            _group.alpha = 1f - exit;
+            _group.alpha = 1f - Mathf.Clamp01((_clock - (_duration - _exitSeconds)) / _exitSeconds);
+            _dim.color = new Color(0f, 0f, 0f, _dimAlpha * Ease(0f));
 
-            Color dim = _dimColor;
-            dim.a *= Progress(0f, _dimSeconds);
-            _dim.color = dim;
+            _band.rectTransform.anchoredPosition = new Vector2(-_band.rectTransform.sizeDelta.x * (1f - Ease(0f)), 0f);
+            _character.rectTransform.anchoredPosition = ToStage(_characterCenter) + Vector2.right * (900f * (1f - Ease(_characterDelay)));
 
-            float enter = EaseOut(Progress(_timing.Character.x, _timing.Character.y));
-            Vector2 character = _characterPosition + Vector2.right * (_characterEnterOffset * (1f - enter) + _characterExitOffset * exit);
-            _character.rectTransform.anchoredPosition = character;
-            _characterShadow.rectTransform.anchoredPosition = character + _characterShadowOffset;
-
-            _band.localScale = new Vector3(EaseOut(Progress(_timing.Band.x, _timing.Band.y)), 1f, 1f);
-
-            for (int i = 0; i < CardCount; i++)
+            float slope = Mathf.Tan(_tiltDegrees * Mathf.Deg2Rad);
+            for (int i = 0; i < _shownCards; i++)
             {
-                float start = _cardStart + i * _cardStagger;
-                float k = Progress(start, start + _cardSeconds);
-                _cards[i].Rect.localScale = Vector3.one * Mathf.Lerp(_cardStartScale, 1f, EaseOut(k));
-                _cards[i].Face.color = new Color(1f, 1f, 1f, k);
-                _cards[i].Shadow.color = new Color(0f, 0f, 0f, _cardShadowOpacity * k);
+                float k = Ease(_cardDelay + i * _cardStagger);
+                var position = _firstCardCenter + new Vector2(i * _cardSpacing, -i * _cardSpacing * slope);
+                var rect = _cards[i].rectTransform;
+                rect.anchoredPosition = ToStage(position) + Vector2.up * (60f * (1f - k));
+                rect.localRotation = Quaternion.Euler(0f, 0f, _tiltDegrees);
+                _cards[i].color = new Color(1f, 1f, 1f, k);
             }
 
-            float name = Progress(_timing.Name.x, _timing.Name.y);
-            _row.anchoredPosition = _rowRest + Vector2.left * (_rowEnterOffset * (1f - EaseOut(name)));
-            SetAlpha(_name, _nameColor, name);
-            SetAlpha(_english, _englishColor, name);
+            float text = Ease(_textDelay);
+            _textGroup.alpha = text;
+            _textRoot.anchoredPosition = ToStage(_textStart) + Vector2.left * (120f * (1f - text));
 
-            float score = Progress(_scoreTime.x, _scoreTime.y);
-            SetAlpha(_score, _scoreColor, score);
-            _score.rectTransform.localScale = Vector3.one * Mathf.Lerp(_scoreStartScale, 1f, EaseOut(score));
+            // 말풍선은 살짝 크게 튀었다가 제 크기로 돌아온다.
+            float b = Mathf.Clamp01((_clock - _bubbleDelay) / _slideSeconds);
+            float pop = b + Mathf.Sin(b * Mathf.PI) * 0.18f;
+            _bubble.rectTransform.localScale = Vector3.one * pop;
         }
 
-        private float Progress(float start, float end)
+        private float Ease(float delay)
         {
-            return Mathf.Clamp01((_clock - start) / Mathf.Max(0.0001f, end - start));
+            float k = Mathf.Clamp01((_clock - delay) / _slideSeconds);
+            return 1f - (1f - k) * (1f - k) * (1f - k);
         }
 
-        private static float EaseOut(float t)
+        private static Vector2 ToStage(Vector2 fromTopLeft)
         {
-            float inverse = 1f - t;
-            return 1f - inverse * inverse * inverse;
+            return new Vector2(fromTopLeft.x - Width / 2f, Height / 2f - fromTopLeft.y);
         }
 
-        private static void SetAlpha(Text text, Color color, float alpha)
+        private Image AddImage(string name, RectTransform parent)
         {
-            color.a *= alpha;
-            text.color = color;
-        }
-
-        private static void Stretch(RectTransform rect)
-        {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-        }
-
-        private static RectTransform AddRect(string objectName, RectTransform parent, Vector2 position, Vector2 size)
-        {
-            var go = new GameObject(objectName, typeof(RectTransform));
-            go.layer = parent.gameObject.layer;
-            go.transform.SetParent(parent, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.anchoredPosition = position;
-            rect.sizeDelta = size;
-            return rect;
-        }
-
-        private static Image AddImage(string objectName, RectTransform parent, Vector2 position, Vector2 size, Color color)
-        {
-            var image = AddRect(objectName, parent, position, size).gameObject.AddComponent<Image>();
-            image.color = color;
+            var image = UiBuild.AddImage(name, parent, Color.white);
+            image.gameObject.layer = gameObject.layer;
             image.raycastTarget = false;
             return image;
         }
 
-        private Text AddText(string objectName, Font font, int fontSize, Color color)
+        private Text AddText(string name, Font font, int size, Color color)
         {
-            var rect = AddRect(objectName, _row, Vector2.zero, Vector2.zero);
-            rect.anchorMin = rect.anchorMax = new Vector2(0f, 0.5f);
-            var text = rect.gameObject.AddComponent<Text>();
-            text.font = font;
-            text.fontSize = fontSize;
-            text.fontStyle = FontStyle.Bold;
-            text.alignment = TextAnchor.MiddleCenter;
+            var text = UiBuild.AddText(name, _textRoot, font, size, color, FontStyle.Bold, TextAnchor.MiddleLeft);
+            text.gameObject.layer = gameObject.layer;
+            text.raycastTarget = false;
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.verticalOverflow = VerticalWrapMode.Overflow;
-            text.color = color;
-            text.raycastTarget = false;
-            var outline = rect.gameObject.AddComponent<Outline>();
-            outline.effectColor = _textOutlineColor;
-            outline.effectDistance = new Vector2(_textOutline, -_textOutline);
+            var rect = text.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.sizeDelta = new Vector2(0f, size * 1.3f);
+            UiBuild.AddShadow(text, new Color(0f, 0f, 0f, 0.8f), new Vector2(5f, -5f));
             return text;
         }
     }

@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace Poker_Card
 {
-    // 시작 화면(프로토타입의 홈 화면). 큰 대표 캐릭터와 DUEL 패널, 난이도를 고르는 연습 듀얼 줄, 게임 방법 창이 있다.
+    // 시작 화면(프로토타입의 홈 화면). 큰 대표 카드와 DUEL 패널, 난이도를 고르는 연습 듀얼 줄, 게임 방법 창이 있다.
     // 씬에는 이 컴포넌트가 붙은 빈 오브젝트 하나와 카메라만 두고, 화면은 모두 코드가 만든다.
     // 게임 시작을 누르면 고른 난이도를 GameSession에 담아 전투 씬으로 넘어간다.
     public class TitleScreen : MonoBehaviour
@@ -25,7 +25,6 @@ namespace Poker_Card
         [Header("데이터와 씬")]
         [SerializeField] private EffectCardDatabase _effectDatabase;
         [SerializeField] private PokerCardDatabase _pokerDatabase;
-        [SerializeField] private PokerHandScoreTable _scoreTable;
         [SerializeField] private string _gameSceneName = "Card";
         [SerializeField] private string _practiceSceneName = "Practice";
         [SerializeField] private string _resumeTitle = "진행 중인 연습 듀얼이 있습니다";
@@ -85,6 +84,8 @@ namespace Poker_Card
         [SerializeField] private Color _grayButton = new Color(0.247f, 0.298f, 0.278f, 1f);
         [SerializeField] private Color _heroShadow = new Color(0.9f, 0.62f, 0.18f, 1f);
 
+        [SerializeField] private string _backgroundPath = "RuneUI/배경/title_table";
+
         [Header("RuneUI 그림 (배경만 입히고 글자와 배치는 그대로, 1440 기준 px)")]
         [SerializeField] private string _duelSkinPath = "컴포넌트/홈_대전패널";
         [SerializeField] private string _rowSkinPath = "컴포넌트/홈_행버튼_연습듀얼/기본";
@@ -94,9 +95,8 @@ namespace Poker_Card
         [SerializeField] private float _bigButtonShadowCss = 6f;
         [SerializeField] private Color _redButtonShadow = new Color(0.55f, 0.194f, 0.129f, 1f);
         [SerializeField] private Color _blueButtonShadow = new Color(0.091f, 0.231f, 0.408f, 1f);
-        [Header("대표 캐릭터 (왼쪽 위 기준)")]
-        [SerializeField] private Rect _mascotArea = new Rect(-13.5f, 110f, 597f, 880f);
-        [SerializeField] private float _heroHeadingWidth = 560f;
+        [Header("대표 카드 ACE (프로토타입 .ace, 1440 기준 px를 무대 배율로)")]
+        [SerializeField] private Vector2 _aceSizeCss = new Vector2(308f, 438f);
         [Header("홈 카드 마우스 반응 (프로토타입 bindTilt3D 20°, .mc:hover 위로 6px · -2deg)")]
         [SerializeField] private float _homeCardTiltDegrees = 20f;
         [SerializeField] private float _miniHoverLiftCss = 6f;
@@ -259,7 +259,18 @@ namespace Poker_Card
 
         private void BuildBackground()
         {
-            UiBuild.BuildBackdrop(_root, _font, _backInner, _backOuter);
+            var back = UiBuild.BuildBackdrop(_root, _font, _backInner, _backOuter);
+            var picture = Resources.Load<Sprite>(_backgroundPath);
+            if (picture == null)
+            {
+                return;
+            }
+
+            // 화면 비율이 달라도 그림이 찌그러지지 않고 화면을 꽉 채우도록 넘치는 쪽을 잘라 낸다.
+            back.sprite = picture;
+            var fitter = back.gameObject.AddComponent<AspectRatioFitter>();
+            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fitter.aspectRatio = picture.rect.width / picture.rect.height;
         }
 
         private void BuildContent()
@@ -273,15 +284,15 @@ namespace Poker_Card
             _stage = contentRect;
             _content = contentGo.AddComponent<CanvasGroup>();
 
-            // 대표 캐릭터는 크게 서서 위아래로 움직이므로, 상단 바와 탭바가 그 위에 그려지도록 먼저 만든다.
-            BuildHero(contentRect);
             BuildTopBar(contentRect);
+            BuildHero(contentRect);
             BuildFan(contentRect);
             BuildPanel(contentRect);
             BuildRows(contentRect);
 
-            // 부채꼴 카드를 누를 때의 링·파편은 다른 홈 요소보다 위에 그려지도록 맨 마지막에 연출 레이어를 만든다.
+            // 대표 카드를 누를 때의 링·파편은 다른 홈 요소보다 위에 그려지도록 맨 마지막에 연출 레이어를 만든다.
             var spawner = UiFxSpawner.Create(contentRect, _font);
+            _hero.gameObject.AddComponent<UiAceCharacter>().Initialize();
             foreach (var spin in _fanSpins)
             {
                 spin.Initialize(spawner, spin.transform.Find("Face"));
@@ -297,25 +308,27 @@ namespace Poker_Card
         // 왼쪽의 큰 대표 캐릭터와 그 옆의 문구, 현재 덱 미리보기 카드 5장.
         private void BuildHero(RectTransform parent)
         {
+            // 프로토타입 .ace-show(왼쪽 40, 위 44, 340x470) 안쪽 16px에 카드가 놓인다. 우리 무대에서는 같은 가운데 자리에 둔다.
+            Vector2 size = _aceSizeCss * RuneUiKit.Scale;
             var heroGo = new GameObject("Hero", typeof(RectTransform));
             heroGo.transform.SetParent(parent, false);
             _hero = (RectTransform)heroGo.transform;
-            Place(_hero, _mascotArea.x, _mascotArea.y, _mascotArea.width, _mascotArea.height);
+            Place(_hero, 64f, 168f, 444f, 600f);
             _hero.pivot = new Vector2(0.5f, 0.5f);
-            _hero.anchoredPosition += new Vector2(_mascotArea.width * 0.5f, -_mascotArea.height * 0.5f);
+            _hero.anchoredPosition += new Vector2(222f, -300f);
+            _hero.sizeDelta = size;
             _heroRest = _hero.anchoredPosition;
 
-            var mascot = heroGo.AddComponent<UiHomeMascot>();
-            bool hasMascot = mascot.Build(_font, _scoreTable);
+            var hit = heroGo.AddComponent<Image>();
+            hit.color = Color.clear;
 
             var label = AddText("HeroLabel", parent, 20, _goldColor, FontStyle.Bold, TextAnchor.MiddleLeft);
-            label.text = hasMascot ? mascot.Label : _heroLabel;
+            label.text = _heroLabel;
             Place(label.rectTransform, 560f, 236f, 400f, 30f);
 
             var heading = AddText("HeroHeading", parent, 48, _textColor, FontStyle.Bold, TextAnchor.MiddleLeft);
-            heading.text = hasMascot ? mascot.Heading : _heroHeading;
-            Place(heading.rectTransform, 560f, 272f, _heroHeadingWidth, 70f);
-            FitWidth(heading, _heroHeadingWidth);
+            heading.text = _heroHeading;
+            Place(heading.rectTransform, 560f, 272f, 560f, 70f);
 
             var description = AddText("HeroDescription", parent, 20, _mutedColor, FontStyle.Normal, TextAnchor.UpperLeft);
             description.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -329,16 +342,6 @@ namespace Poker_Card
             Place(deck.rectTransform, 560f, 432f, 560f, 32f);
 
             BuildMiniCards(parent);
-        }
-
-        // 긴 족보 이름이 오른쪽 패널을 침범하지 않도록 글자 크기를 줄인다.
-        private static void FitWidth(Text text, float width)
-        {
-            float preferred = text.preferredWidth;
-            if (preferred > width)
-            {
-                text.fontSize = Mathf.FloorToInt(text.fontSize * width / preferred);
-            }
         }
 
         // 스페이드 효과 카드 중 낮은 숫자부터 5장을 작은 카드로 늘어놓는다.
@@ -374,6 +377,19 @@ namespace Poker_Card
                 borderRect.anchoredPosition += new Vector2(MiniCardWidth * 0.5f, -144f * 0.5f);
                 border.gameObject.AddComponent<UiCardTilt>().Configure(_homeCardTiltDegrees,
                     _miniHoverLiftCss * RuneUiKit.Scale, _miniHoverRollDegrees);
+                // 새 효과 카드 그림이 있으면 그것을 그대로 보여 준다. 없는 카드만 글자 카드로 남는다.
+                var art = EffectCardFace.LoadFullArt(card);
+                if (art != null)
+                {
+                    border.color = Color.clear;
+                    var picture = AddImage("MiniArt", border.rectTransform, Color.white);
+                    picture.sprite = art;
+                    picture.preserveAspect = true;
+                    picture.raycastTarget = false;
+                    Stretch(picture.rectTransform);
+                    continue;
+                }
+
                 var paper = AddImage("MiniPaper", border.rectTransform, new Color(0.97f, 0.96f, 0.92f, 1f));
                 Stretch(paper.rectTransform);
                 paper.rectTransform.offsetMin = new Vector2(4f, 4f);

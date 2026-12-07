@@ -20,8 +20,6 @@ namespace Poker_Card
         [SerializeField] private float _aboveBarGap = 5f;
         [SerializeField] private float _partGap = 8f;
 
-        private RectTransform _readout;
-        private Vector2? _readoutOrigin;
         private RectTransform _digits;
         private Text _hpLabel;
         private Text _maxLabel;
@@ -31,7 +29,22 @@ namespace Poker_Card
         private float _maxLabelX;
 
         // 피격 반응이 HP 숫자를 키우고 붉게 물들일 대상이 숫자 그림인지 알려 준다. 시작 전에 정해져야 해서 Awake에서 만든다.
-        public bool HasReadout => _digits != null;
+        public bool HasReadout => _panel != null || _digits != null;
+
+        private UiHudPanel _panel;
+        private int _lastCurrent;
+        private int _lastMax;
+        private bool _held;
+
+        // 새 HP 패널이 있으면 이 막대는 값만 받아 패널에 넘긴다. 이미 받은 값이 있으면 바로 보여 준다.
+        public void AttachPanel(UiHudPanel panel)
+        {
+            _panel = panel;
+            if (_lastMax > 0)
+            {
+                _panel.SetHp(_lastCurrent, _lastMax);
+            }
+        }
 
         private void Awake()
         {
@@ -44,6 +57,12 @@ namespace Poker_Card
         // 프로토타입 hpHit: HP 숫자가 커졌다 돌아오며 붉게 번쩍인다. 숫자 그림이 바뀌어도 같은 색이 이어지게 색을 기억해 둔다.
         public void SetHitFlash(float scale, Color tint)
         {
+            if (_panel != null)
+            {
+                _panel.SetHitFlash(scale, tint);
+                return;
+            }
+
             if (_digits == null)
             {
                 return;
@@ -71,6 +90,41 @@ namespace Poker_Card
         // 채움 막대는 스프라이트 없이도 그려지도록 앵커의 오른쪽 끝을 비율대로 옮겨 길이를 줄인다.
         public void SetHp(int current, int max)
         {
+            _lastCurrent = current;
+            _lastMax = max;
+            if (_held)
+            {
+                return;
+            }
+
+            Render(current, max);
+        }
+
+        // 정산 연출이 타격 순간에 이르기 전에 HP가 먼저 줄어 보이지 않게, 그동안은 화면 값을 붙들어 둔다.
+        public void Hold()
+        {
+            _held = true;
+        }
+
+        public void Release()
+        {
+            if (!_held)
+            {
+                return;
+            }
+
+            _held = false;
+            Render(_lastCurrent, _lastMax);
+        }
+
+        private void Render(int current, int max)
+        {
+            if (_panel != null)
+            {
+                _panel.SetHp(current, max);
+                return;
+            }
+
             float ratio = max > 0 ? Mathf.Clamp01((float)current / max) : 0f;
             _fill.anchorMax = new Vector2(ratio, _fill.anchorMax.y);
             _label.text = string.Format(_format, current, max);
@@ -106,46 +160,21 @@ namespace Poker_Card
             _maxLabel.rectTransform.anchoredPosition = new Vector2(_maxLabelX + _digitsWidth * grow, _aboveBarGap);
         }
 
-        // HUD 모양에 따라 HP 글자를 막대 바로 위가 아닌 곳에 둘 수 있게 한다. 값은 막대 왼쪽 위 모서리에서 "HP" 글자 왼쪽 아래까지다.
-        public void SetReadoutOrigin(Vector2 origin)
-        {
-            _readoutOrigin = origin;
-            PlaceReadout();
-        }
-
-        private void PlaceReadout()
-        {
-            if (_readout != null && _readoutOrigin.HasValue)
-            {
-                _readout.anchoredPosition = _readoutOrigin.Value - new Vector2(0f, _aboveBarGap);
-            }
-        }
-
         private void BuildReadout()
         {
             var bar = (RectTransform)transform;
-
-            // 글자 셋을 한 번에 옮길 수 있도록 막대 왼쪽 위 모서리에 크기 없는 묶음을 둔다.
-            _readout = AddRect("HpReadout", bar);
-            _hpLabel = AddText("HpLabel", _readout, _hpLabelFontSize);
+            _hpLabel = AddText("HpLabel", bar, _hpLabelFontSize);
             _hpLabel.text = _hpLabelText;
             _hpLabel.rectTransform.anchoredPosition = new Vector2(0f, _aboveBarGap);
-            _maxLabel = AddText("HpMax", _readout, _maxFontSize);
+            _maxLabel = AddText("HpMax", bar, _maxFontSize);
 
-            _digits = AddRect("HpDigits", _readout);
-            _digits.pivot = new Vector2(0f, 0.5f);
-            PlaceReadout();
-        }
-
-        private RectTransform AddRect(string name, RectTransform parent)
-        {
-            var go = new GameObject(name, typeof(RectTransform));
+            var go = new GameObject("HpDigits", typeof(RectTransform));
             go.layer = gameObject.layer;
-            go.transform.SetParent(parent, false);
-            var rect = (RectTransform)go.transform;
-            rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
-            rect.sizeDelta = Vector2.zero;
-            return rect;
+            go.transform.SetParent(bar, false);
+            _digits = (RectTransform)go.transform;
+            _digits.anchorMin = _digits.anchorMax = new Vector2(0f, 1f);
+            _digits.pivot = new Vector2(0f, 0.5f);
+            _digits.sizeDelta = Vector2.zero;
         }
 
         // 막대 왼쪽 위 모서리를 기준으로, 글자 아래쪽이 막대 위에 닿게 붙인다.
