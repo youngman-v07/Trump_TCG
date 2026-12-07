@@ -16,6 +16,11 @@ namespace Poker_Card
         public const float ArtHeight = 183f;
         private const float ArtInset = 3f;
 
+        // 카드 얼굴의 겹 그림에는 종류·등급 글자가 박혀 있어, 이 값들은 그림이 없을 때의 대체 글자에만 쓰인다.
+        private const string ActiveLabel = "액티브";
+        private const string PassiveLabel = "패시브";
+        private const string GradeLetters = "CREL";
+
         private static readonly Color Paper = new Color(0.97f, 0.96f, 0.92f, 1f);
         private static readonly Color Ink = new Color(0.1f, 0.1f, 0.1f, 1f);
         private static readonly Color RedSuit = new Color(0.78f, 0.12f, 0.1f, 1f);
@@ -62,6 +67,17 @@ namespace Poker_Card
                 picture.rectTransform.offsetMin = new Vector2(ArtInset, ArtInset) * scale;
                 picture.rectTransform.offsetMax = new Vector2(-ArtInset, -ArtInset) * scale;
                 AddTag(picture.rectTransform, font, tagText, scale);
+                return border;
+            }
+
+            // 완성 그림이 아직 없는 카드도 그림 타일 사이에서 글자 카드로 튀지 않게, 전투 카드 얼굴(일러스트 포함)을 줄여 넣는다.
+            if (size.y > size.x && RuneUiKit.Exists(EffectCardFace.GetArtPath(data)))
+            {
+                var artSize = EffectCardFace.ArtSize;
+                float width = size.x - ArtInset * 2f * scale;
+                var face = EffectCardFace.Create(border.rectTransform, font, new Vector2(width, width * artSize.y / artSize.x));
+                face.Show(data, ActiveLabel, PassiveLabel, null, EffectCardFace.GetGradeColor(data.Grade), GradeLetters[(int)data.Grade].ToString());
+                AddTag(face.Rect, font, tagText, scale);
                 return border;
             }
 

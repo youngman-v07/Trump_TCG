@@ -27,6 +27,34 @@ namespace Poker_Card
         [SerializeField] private Vector2 _fullImagePx = new Vector2(816f, 1104f);
         [SerializeField] private Rect _fullFooterPatchPx = new Rect(36f, 946f, 440f, 100f);
 
+        // 완성 그림이 아직 없는 카드는 카드 이름별 일러스트를 겹 그림 위에 얹는다.
+        private const string IllustrationFolder = "RuneUI/효과카드_일러스트/";
+        private const string IconClass = "ico";
+        private const string TypeClass = "ec-t";
+
+        // 좌표는 카드 에셋 기준(200x272, 왼쪽 위 원점). 일러스트 창(약 3:2)을 크게 쓰려고 위쪽 글자 줄들을 올리고,
+        // 원래 창 자리에 있던 아이콘은 등급 글자 아래, 이름 오른쪽의 빈 자리로 옮긴다.
+        [Header("일러스트 카드 (완성 그림이 없는 카드, 에셋 기준 px)")]
+        [SerializeField] private Rect _illustrationRectCss = new Rect(16f, 80.5f, 168f, 111.5f);
+        [SerializeField] private Vector2 _suitRowRangeCss = new Vector2(10f, 45f);
+        [SerializeField] private Vector2 _nameRowRangeCss = new Vector2(45f, 75f);
+        [SerializeField] private float _suitRowLiftCss = 9f;
+        [SerializeField] private float _nameRowLiftCss = 11f;
+        [SerializeField] private float _typeRowLiftCss = 14f;
+        [SerializeField] private float _illustrationBorderCss = 2f;
+        [SerializeField] private Color _illustrationBorderColor = new Color(0.067f, 0.067f, 0.067f, 1f);
+        [SerializeField] private Rect _cornerIconRectCss = new Rect(137f, 32f, 48f, 48f);
+
+        // 분류가 둘인 카드는 구석 자리에 아이콘 두 개를 대각선으로 겹쳐 놓는다. 에셋에는 첫 분류 아이콘만 있어
+        // 둘째는 같은 색의 다른 카드 에셋에서 빌려 온다(공격/방해는 검정, 유틸/방어는 빨강).
+        [SerializeField] private Rect _firstDualIconRectCss = new Rect(138f, 31f, 31f, 31f);
+        [SerializeField] private Rect _secondDualIconRectCss = new Rect(155f, 49f, 31f, 31f);
+        [SerializeField] private string _disruptIconSourcePath = "효과카드52/스페이드_8_파괴";
+        [SerializeField] private string _defenseIconSourcePath = "효과카드52/하트_7_방패";
+
+        private Image _secondIcon;
+        private Image _illustrationBorder;
+        private Image _illustration;
         private Image _fullArt;
         private Image _fullFooterPatch;
         private Font _font;
@@ -337,8 +365,116 @@ namespace Poker_Card
             }
 
             ApplyFullArt(card);
+            ApplyIllustration(card);
             BuildArtFooter();
             return true;
+        }
+
+        // 완성 그림이 있는 카드는 그것을 쓰고, 일러스트도 없는 카드는 기존 겹 그림을 그대로 둔다.
+        private void ApplyIllustration(EffectCardData card)
+        {
+            _illustration = null;
+            _illustrationBorder = null;
+            _secondIcon = null;
+            if (_fullArt != null)
+            {
+                return;
+            }
+
+            // 일러스트는 카드 이름으로 찾는다(같은 이름의 카드는 한 장을 함께 쓴다).
+            var sprite = Resources.Load<Sprite>(IllustrationFolder + card.DisplayName);
+            if (sprite == null)
+            {
+                return;
+            }
+
+            LiftHeaderRows();
+            var border = new Vector2(_illustrationBorderCss, _illustrationBorderCss);
+            _illustrationBorder = AddCssImage("IllustrationBorder", _illustrationRectCss.position, _illustrationRectCss.size, _illustrationBorderColor);
+            _illustration = AddCssImage("Illustration", _illustrationRectCss.position + border, _illustrationRectCss.size - border * 2f, Color.white);
+            _illustration.sprite = sprite;
+            MoveIconToCorner(card.Category);
+        }
+
+        // 이름 겹은 등급마다 클래스가 달라서, 분류 줄을 뺀 나머지는 요소의 세로 위치로 어느 줄인지 가린다.
+        private void LiftHeaderRows()
+        {
+            foreach (var layer in _artPart.Layers)
+            {
+                float top = layer.Box.y / RuneUiKit.Scale;
+                float lift = 0f;
+                if (layer.CssClass == TypeClass)
+                {
+                    lift = _typeRowLiftCss;
+                }
+                else if (top >= _nameRowRangeCss.x && top < _nameRowRangeCss.y)
+                {
+                    lift = _nameRowLiftCss;
+                }
+                else if (top >= _suitRowRangeCss.x && top < _suitRowRangeCss.y)
+                {
+                    lift = _suitRowLiftCss;
+                }
+
+                layer.Image.rectTransform.anchoredPosition += new Vector2(0f, lift * RuneUiKit.Scale);
+            }
+        }
+
+        private Image AddCssImage(string name, Vector2 position, Vector2 size, Color color)
+        {
+            var image = AddImage(name, _artPart.Root, Vector2.zero, size * RuneUiKit.Scale, color);
+            var rect = image.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(position.x, -position.y) * RuneUiKit.Scale;
+            return image;
+        }
+
+        // 아이콘 그림에는 요소 영역 바깥 여백이 있어, 여백 비율을 유지한 채 요소 영역이 구석 자리에 맞도록 줄인다.
+        private void MoveIconToCorner(EffectCategory category)
+        {
+            string secondSource = GetSecondIconSourcePath(category);
+            var iconRect = secondSource == null ? _cornerIconRectCss : _firstDualIconRectCss;
+            foreach (var layer in _artPart.Layers)
+            {
+                if (layer.CssClass != IconClass)
+                {
+                    continue;
+                }
+
+                var rect = layer.Image.rectTransform;
+                float scale = iconRect.width * RuneUiKit.Scale / layer.Box.width;
+                var padding = new Vector2(layer.Box.x - rect.anchoredPosition.x, layer.Box.y + rect.anchoredPosition.y) * scale;
+                var target = iconRect.position * RuneUiKit.Scale - padding;
+                rect.anchoredPosition = new Vector2(target.x, -target.y);
+                rect.sizeDelta *= scale;
+                rect.SetAsLastSibling();
+            }
+
+            if (secondSource != null)
+            {
+                AddSecondIcon(secondSource);
+            }
+        }
+
+        private string GetSecondIconSourcePath(EffectCategory category)
+        {
+            if (category == (EffectCategory.Attack | EffectCategory.Disrupt))
+            {
+                return _disruptIconSourcePath;
+            }
+
+            return category == (EffectCategory.Utility | EffectCategory.Defense) ? _defenseIconSourcePath : null;
+        }
+
+        private void AddSecondIcon(string sourcePath)
+        {
+            foreach (var layer in RuneUiKit.GetLayerRects(sourcePath, "_" + IconClass + "_"))
+            {
+                float scale = _secondDualIconRectCss.width / layer.Box.width;
+                var position = _secondDualIconRectCss.position - (layer.Box.position - layer.Image.position) * scale;
+                _secondIcon = AddCssImage("SecondIcon", position, layer.Image.size * scale, Color.white);
+                _secondIcon.sprite = RuneUiKit.LoadLayerFile(sourcePath, layer.File);
+            }
         }
 
         // 한 장으로 완성된 새 카드 그림이 있으면 겹 대신 그것을 보여 준다. 맨 아래 바탕 겹은 남겨 테두리 빛·그림자를 붙일 자리로 쓴다.
@@ -489,6 +625,17 @@ namespace Poker_Card
             {
                 _fullArt.color = tint;
                 _fullFooterPatch.color = tint;
+            }
+
+            if (_illustration != null)
+            {
+                _illustrationBorder.color = _illustrationBorderColor * tint;
+                _illustration.color = tint;
+            }
+
+            if (_secondIcon != null)
+            {
+                _secondIcon.color = tint;
             }
         }
 
