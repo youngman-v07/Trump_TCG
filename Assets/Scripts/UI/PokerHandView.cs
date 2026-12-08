@@ -47,6 +47,12 @@ namespace Poker_Card
         public int MaxRerollCards => _maxRerollCards;
         public IReadOnlyList<PokerCardData> Hand => _hand;
 
+        // 개발자 치트(DevCheats F7)가 족보별 손패를 만들 때 52장 목록에서 카드를 찾는 데 쓴다.
+        public PokerCardDatabase Database => _database;
+
+        // 개발자 치트(DevCheats F6): 켜 두면 리롤을 실행해도 횟수가 줄지 않는다. 연습 전투에서만 켜진다.
+        public bool DevUnlimitedRerolls { get; set; }
+
         // 패 7장 중 가장 센 5장을 골라 선택 상태로 만든다. 제출·정산 중이거나 리롤 모드일 때는 아무것도 하지 않는다.
         public bool SelectBest(PokerBestHandChooser chooser)
         {
@@ -285,6 +291,11 @@ namespace Poker_Card
                 _hand[index] = replacement;
                 _slots[index].PlayFlipTo(replacement.Sprite);
                 _selection.Remove(index);
+            }
+
+            if (DevUnlimitedRerolls)
+            {
+                _rerollCounter.Reset();
             }
 
             _isRerollMode = false;

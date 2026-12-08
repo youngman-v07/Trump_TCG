@@ -180,6 +180,7 @@ namespace Poker_Card
 
             GameSession.Difficulty = (EnemyDifficulty)_difficultyIndex;
             GameSession.ResumeBattle = false;
+            GameSession.IsPractice = false;
             _fadeScreen.GoTo(_gameSceneName);
         }
 
@@ -223,6 +224,9 @@ namespace Poker_Card
         {
             GameSession.Difficulty = save.Difficulty;
             GameSession.ResumeBattle = true;
+
+            // 이어하기는 연습 듀얼 줄에서만 열리므로 연습 전투로 본다.
+            GameSession.IsPractice = true;
             _fadeScreen.GoTo(_gameSceneName);
         }
 
