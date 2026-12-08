@@ -79,7 +79,8 @@ namespace Poker_Card
             frame.color = Color.white;
 
             AddPiece("Chip", hud, Load(isPlayer ? "칩_나" : "칩_상대"), new Vector2(136f - 112f, 140f - 112f), new Vector2(224f, 224f));
-            AddPiece("Suit", hud, Load(isPlayer ? "문양_스페이드" : "문양_다이아"), new Vector2(136f - 68f, 140f - 68f), new Vector2(136f, 136f));
+            // 칩 그림은 오른쪽 아래 그림자 때문에 원판 중심이 그림 중심보다 (-4, -4) 치우쳐 있어, 문양을 원판 중심(132, 136)에 맞춘다.
+            AddPiece("Suit", hud, Load(isPlayer ? "문양_스페이드" : "문양_다이아"), new Vector2(132f - 68f, 136f - 68f), new Vector2(136f, 136f));
             AddPiece("BarBack", hud, Load("막대_바탕"), new Vector2(32f, 252f), new Vector2(460f, 48f));
 
             _filledCell = Load(isPlayer ? "막대칸_초록" : "막대칸_빨강");

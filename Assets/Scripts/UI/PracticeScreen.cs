@@ -314,6 +314,7 @@ namespace Poker_Card
             GameAudio.Play(SoundId.UiConfirm);
             GameSession.Difficulty = (EnemyDifficulty)_current;
             GameSession.ResumeBattle = false;
+            GameSession.IsPractice = true;
             _autoOpenAt = 0f;
             Invoke(nameof(LeaveToBattle), _startDelay);
         }

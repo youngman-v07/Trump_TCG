@@ -199,6 +199,15 @@ namespace Effect_Card
             return draftOpen;
         }
 
+        // 개발자 치트(DevCheats F8): 라운드 중간에 플레이어의 효과 카드 드래프트를 무작위 제안으로 다시 연다.
+        // 효과 덱이 비어 제안할 카드가 없으면 false다.
+        public bool DevReopenDraft()
+        {
+            bool draftOpen = Player.Draft.Open();
+            Changed?.Invoke();
+            return draftOpen;
+        }
+
         public ActiveUseResult TryUseActive(bool isPlayer, EffectCardData card)
         {
             var self = isPlayer ? Player : Enemy;

@@ -438,6 +438,28 @@ namespace Poker_Card
             BattleEnded?.Invoke(BattleWinner.Enemy, _round);
         }
 
+        // 개발자 치트(DevCheats F5): 상대 HP를 0으로 만들고 이번 대전을 승리로 끝낸다. 항복과 같은 흐름이다.
+        public void DevWin()
+        {
+            if (!CanSurrender)
+            {
+                return;
+            }
+
+            var draft = _coordinator != null ? _coordinator.Player.Draft : null;
+            if (draft != null && draft.IsOpen)
+            {
+                draft.Skip();
+            }
+
+            _state.Enemy.Surrender();
+            _isSettled = true;
+            _handView.SetLocked(true);
+            _resultView.ShowRoundResult(new BattleOutcome(BattleWinner.Player, 0), _enemy.Best.Result, true, BattleWinner.Player);
+            ClearSave();
+            BattleEnded?.Invoke(BattleWinner.Player, _round);
+        }
+
         private void RefreshHp()
         {
             _playerHpBar.SetHp(_state.PlayerHp, _state.MaxHp);
